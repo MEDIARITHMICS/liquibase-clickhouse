@@ -27,6 +27,21 @@ In this mode, liquibase will create its own tables as replicated.<br/>
 All changes in these files will be replicated on the entire cluster.<br/>
 Your updates should also affect the entire cluster either by using ON CLUSTER clause, or by using replicated tables.
 
+#### Multi-statement scripts
+ClickHouse runs one statement per request, so the extension splits SQL changes (formatted SQL, `sql`, `sqlFile`)
+on `;` itself, whatever `splitStatements` says. A `;` inside a string or a comment does not split.
+A separate `SET x = ...` statement has no effect on the next statements: use `SETTINGS` in the query instead.
+
+#### JDBC driver
+The default driver is `ru.yandex.clickhouse:clickhouse-jdbc` 0.3.1. Note that it runs `CREATE TABLE` without
+a database name in `default`, whatever database the URL names: qualify table names.
+
+`com.clickhouse:clickhouse-jdbc` 0.11.0 can be used instead with the Liquibase `driver` setting:
+- shaded jar (`liquibase-clickhouse-<version>-shaded.jar`): it is included under a relocated name,
+  `driver: shaded.liquibase.com.clickhouse.jdbc.ClickHouseDriver`;
+- plain jar: add the `com.clickhouse:clickhouse-jdbc` 0.11.0 dependency and set
+  `driver: com.clickhouse.jdbc.ClickHouseDriver`.
+
 <hr/>
 
 ###### Important changes
