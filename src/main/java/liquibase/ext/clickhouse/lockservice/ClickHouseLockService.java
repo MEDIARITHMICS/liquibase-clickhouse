@@ -2,7 +2,7 @@
  * #%L
  * Liquibase extension for Clickhouse
  * %%
- * Copyright (C) 2020 - 2023 Mediarithmics
+ * Copyright (C) 2020 - 2027 Mediarithmics
  * %%
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -38,6 +38,9 @@ import liquibase.statement.core.SelectFromDatabaseChangeLogLockStatement;
 import liquibase.statement.core.UnlockDatabaseChangeLogStatement;
 
 public class ClickHouseLockService extends StandardLockService {
+
+  private static final int RELEASE_CHECK_ATTEMPTS = 10;
+  private static final long RELEASE_CHECK_INTERVAL_MS = 500;
 
   private boolean isLockTableInitialized;
 
@@ -129,10 +132,11 @@ public class ClickHouseLockService extends StandardLockService {
         database.rollback();
         executor.update(new UnlockDatabaseChangeLogStatement());
         // another process may already have taken the lock again: only our own lock is an error
-        if (isLocked(executor) && isLockedByThisProcess(executor)) {
+        if (isStillLockedByThisProcess(executor)) {
           throw new LockException("Did not update change log lock correctly");
         }
         database.commit();
+        getLogger().info("Successfully released change log lock");
       }
     } catch (Exception e) {
       throw new LockException(e);
@@ -140,7 +144,6 @@ public class ClickHouseLockService extends StandardLockService {
       try {
         hasChangeLogLock = false;
         database.setCanCacheLiquibaseTableInfo(false);
-        getLogger().info("Successfully released change log lock");
         database.rollback();
       } catch (DatabaseException e) {
         // nothing to roll back
@@ -148,14 +151,36 @@ public class ClickHouseLockService extends StandardLockService {
     }
   }
 
-  private boolean isLocked(Executor executor) throws DatabaseException {
+  // On a cluster, mutations_sync = 1 only waits for the replica that ran the unlock mutation, so
+  // the replica we read from may not have it yet. mutations_sync = 2 would wait for every replica,
+  // but fails (UNFINISHED) as soon as one of them is down.
+  private boolean isStillLockedByThisProcess(Executor executor) throws DatabaseException {
+    for (int attempt = 1; ; attempt++) {
+      if (!isLocked(executor) || !isLockedByThisProcess(executor)) {
+        return false;
+      }
+      if (attempt == RELEASE_CHECK_ATTEMPTS) {
+        return true;
+      }
+      try {
+        Thread.sleep(RELEASE_CHECK_INTERVAL_MS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return true;
+      }
+    }
+  }
+
+  // protected for tests
+  protected boolean isLocked(Executor executor) throws DatabaseException {
     Boolean locked =
         executor.queryForObject(
             new SelectFromDatabaseChangeLogLockStatement("LOCKED"), Boolean.class);
     return Boolean.TRUE.equals(locked);
   }
 
-  private boolean isLockedByThisProcess(Executor executor) throws DatabaseException {
+  // protected for tests
+  protected boolean isLockedByThisProcess(Executor executor) throws DatabaseException {
     String lockedBy =
         executor.queryForObject(
             new SelectFromDatabaseChangeLogLockStatement("LOCKEDBY"), String.class);

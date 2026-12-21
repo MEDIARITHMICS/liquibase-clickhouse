@@ -2,7 +2,7 @@
  * #%L
  * Liquibase extension for Clickhouse
  * %%
- * Copyright (C) 2020 - 2023 Mediarithmics
+ * Copyright (C) 2020 - 2027 Mediarithmics
  * %%
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@ package liquibase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -29,11 +30,15 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Properties;
 
+import liquibase.ext.clickhouse.lockservice.ClickHouseLockService;
 import liquibase.ext.clickhouse.sqlgenerator.LockDatabaseChangeLogClickHouse;
 
 import liquibase.database.Database;
 import liquibase.database.DatabaseFactory;
 import liquibase.database.jvm.JdbcConnection;
+import liquibase.exception.DatabaseException;
+import liquibase.exception.LockException;
+import liquibase.executor.Executor;
 import liquibase.lockservice.LockService;
 import liquibase.lockservice.LockServiceFactory;
 import liquibase.resource.ClassLoaderResourceAccessor;
@@ -206,6 +211,59 @@ abstract class ClickHouseTest {
           lockService.releaseLock();
           assertEquals("0", queryString(database, "SELECT LOCKED FROM " + lockTable));
         });
+  }
+
+  @Test
+  void releaseWaitsForLaggingReplica() {
+    runLiquibase(
+        "lag_test",
+        "empty-changelog.xml",
+        (liquibase, database) -> {
+          LaggingReplicaLockService lockService = new LaggingReplicaLockService();
+          lockService.setDatabase(database);
+          String lockTable = "lag_test." + database.getDatabaseChangeLogLockTableName();
+
+          // the replica catches up after 3 reads
+          assertTrue(lockService.acquireLock());
+          lockService.lagFor(3);
+          lockService.releaseLock();
+          assertEquals(4, lockService.reads);
+          assertEquals("0", queryString(database, "SELECT LOCKED FROM " + lockTable));
+
+          // the lock never goes away
+          assertTrue(lockService.acquireLock());
+          lockService.lagFor(Integer.MAX_VALUE);
+          LockException e = assertThrows(LockException.class, lockService::releaseLock);
+          assertTrue(e.getMessage().contains("Did not update change log lock correctly"));
+          assertEquals(10, lockService.reads);
+        });
+  }
+
+  // Reads the lock row as a replica that has not applied the unlock mutation yet would: the next
+  // staleReads reads still show the lock of this process
+  private static class LaggingReplicaLockService extends ClickHouseLockService {
+    private int staleReads;
+    private int reads;
+
+    void lagFor(int staleReads) {
+      this.staleReads = staleReads;
+      this.reads = 0;
+    }
+
+    @Override
+    protected boolean isLocked(Executor executor) throws DatabaseException {
+      reads++;
+      return staleReads > 0 || super.isLocked(executor);
+    }
+
+    @Override
+    protected boolean isLockedByThisProcess(Executor executor) throws DatabaseException {
+      if (staleReads > 0) {
+        staleReads--;
+        return true;
+      }
+      return super.isLockedByThisProcess(executor);
+    }
   }
 
   private void setLock(Database database, String lockTable, String lockedBy) throws Exception {

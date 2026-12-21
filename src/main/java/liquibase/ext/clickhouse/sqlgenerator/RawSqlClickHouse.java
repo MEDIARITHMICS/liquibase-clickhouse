@@ -2,7 +2,7 @@
  * #%L
  * Liquibase extension for Clickhouse
  * %%
- * Copyright (C) 2020 - 2023 Mediarithmics
+ * Copyright (C) 2020 - 2027 Mediarithmics
  * %%
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -55,7 +55,13 @@ public class RawSqlClickHouse extends RawSqlGenerator {
     String endDelimiter = statement.getEndDelimiter() == null ? ";" : statement.getEndDelimiter();
     String[] statements =
         StringUtil.processMultiLineSQL(statement.getSql(), true, true, endDelimiter);
-    if (statements.length <= 1) {
+    if (statements.length == 0) {
+      // only comments or whitespace: ClickHouse rejects them with "Empty query"
+      return new Sql[0];
+    }
+    if (statements.length == 1) {
+      // a single statement keeps the output of Liquibase's own generator, comments included, as
+      // before this generator existed (comments are only stripped when the SQL has to be split)
       return super.generateSql(statement, database, sqlGeneratorChain);
     }
 

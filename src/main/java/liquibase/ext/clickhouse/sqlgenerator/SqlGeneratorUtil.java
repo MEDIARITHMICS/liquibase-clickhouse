@@ -2,7 +2,7 @@
  * #%L
  * Liquibase extension for Clickhouse
  * %%
- * Copyright (C) 2020 - 2023 Mediarithmics
+ * Copyright (C) 2020 - 2027 Mediarithmics
  * %%
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -44,12 +44,6 @@ class SqlGeneratorUtil {
   public static String generateSqlOnClusterClause(ClusterConfig properties) {
     if (properties != null) return String.format("ON CLUSTER '%s' ", properties.getClusterName());
     else return " ";
-  }
-
-  // On a cluster, wait for every replica: the lock service reads the lock row back right after the
-  // mutation, possibly from a replica other than the one that ran it
-  public static String generateLockMutationSettings(ClusterConfig properties) {
-    return properties != null ? "SETTINGS mutations_sync = 2" : "SETTINGS mutations_sync = 1";
   }
 
   public static String generateSqlEngineClause(ClusterConfig properties, String tableName) {

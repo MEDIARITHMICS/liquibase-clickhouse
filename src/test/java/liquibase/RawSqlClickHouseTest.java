@@ -2,7 +2,7 @@
  * #%L
  * Liquibase extension for Clickhouse
  * %%
- * Copyright (C) 2020 - 2023 Mediarithmics
+ * Copyright (C) 2020 - 2027 Mediarithmics
  * %%
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,6 +42,11 @@ public class RawSqlClickHouseTest {
     assertEquals(2, sql.length);
     assertEquals("SELECT 1", sql[0].toSql());
     assertEquals("SELECT ';'", sql[1].toSql());
+  }
+
+  @Test
+  void generatesNothingForCommentsOnly() {
+    assertEquals(0, generate("-- nothing to run; yet\n/* still; nothing */\n").length);
   }
 
   @Test
