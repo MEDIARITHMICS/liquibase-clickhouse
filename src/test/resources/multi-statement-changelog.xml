@@ -1,0 +1,12 @@
+<?xml version="1.0" ?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.9.xsd">
+    <!-- comment-only SQL: nothing to send (ClickHouse rejects it with "Empty query") -->
+    <changeSet id="multi-0" author="test">
+        <sql splitStatements="false">-- nothing to run; yet</sql>
+        <rollback/>
+    </changeSet>
+    <include file="multi-statement-script.sql"/>
+</databaseChangeLog>
